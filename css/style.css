@@ -152,6 +152,7 @@ table.nums th, table.nums td { padding: 5px 6px; text-align: right; border-botto
 table.nums th:first-child, table.nums td:first-child { text-align: left; }
 table.nums thead th { color: var(--muted); font-size: 12px; font-weight: 700; }
 table.nums td b { color: var(--accent-warm); }
+table.nums td b.pb { color: var(--accent); }
 .odds-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 10px; }
 .settings { gap: 10px; max-width: 560px; }
 .settings .label { margin-top: 6px; }

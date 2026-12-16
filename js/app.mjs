@@ -284,7 +284,7 @@ function openResults() {
   if (!G) return;
   const m = G.m, nm = G.names, cpu = G.mode === "cpu";
   const title = cpu ? (m.winner === 0 ? "You win!" : "The computer wins") : nm[m.winner] + " wins!";
-  const rows = m.hist.map((h, k) => `<tr><td>${k + 1}</td><td>${esc(nm[h.starter])}</td><td>${h.eaten} of ${h.n}</td><td><b>${esc(nm[h.w])}</b></td></tr>`).join("");
+  const rows = m.hist.map((h, k) => `<tr><td>${k + 1}</td><td>${esc(nm[h.starter])}</td><td>${h.eaten} of ${h.n}</td><td><b class="${h.w ? "pb" : "pa"}">${esc(nm[h.w])}</b></td></tr>`).join("");
   openSheet(`<div class="row"><h3 class="grow">${esc(title)}</h3><button class="btn small" data-act="close">Close</button></div>
     <div class="final"><span class="a">${m.points[0]}</span><span class="d">–</span><span class="b">${m.points[1]}</span></div>
     <table class="nums"><thead><tr><th>Round</th><th>First</th><th>Eaten</th><th>Point</th></tr></thead><tbody>${rows}</tbody></table>
