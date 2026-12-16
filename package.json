@@ -1,0 +1,1 @@
+{ "name": "poison-pick", "private": true, "type": "module", "scripts": { "test": "node --test tests/poison.test.mjs", "mutation": "node tools/mutation-check.mjs", "pwa": "node tools/pwa-check.mjs" } }

@@ -1,0 +1,10 @@
+{
+  "repo": "poison-pick",
+  "ready": "!!(window.PoisonApp && document.querySelector('#v-play [data-act=play], #v-play .game'))",
+  "play": [
+    "(async () => { const w = (ms) => new Promise((r) => setTimeout(r, ms)), q = (s) => document.querySelector(s), A = window.PoisonApp; A.settings.mode = 'cpu'; if (!A.G) { q('#v-play [data-act=play]').click(); await w(100); } window.__n = A.G.r.eaten.length + A.G.m.hist.length * 100; if (A.G.phase === 'secret') { q('.it:not(:disabled)').click(); await w(50); q('[data-act=poison]').click(); await w(50); } for (let i = 0; i < 60 && A.G.phase === 'turns' && A.G.r.turn !== 0; i++) await w(100); if (A.G.phase === 'turns' && A.G.r.turn === 0) { q('.it:not(:disabled)').click(); await w(50); q('[data-act=eat]').click(); } })()"
+  ],
+  "played": "(() => { const A = window.PoisonApp; return !!(A.G && A.G.r.eaten.length + A.G.m.hist.length * 100 > window.__n); })()",
+  "safe": "(() => { document.querySelector('#tabs [data-tab=settings]').click(); const b = document.querySelector('#v-settings [data-act=quit]'); if (b) b.click(); })()",
+  "debug": "JSON.stringify((() => { const A = window.PoisonApp; return A.G ? { phase: A.G.phase, eaten: A.G.r.eaten, turn: A.G.r.turn, before: window.__n } : null; })())"
+}
