@@ -23,17 +23,35 @@ const BREAKS = [
   ["odds off by one", "for (let k = 1; k <= n - 2; k++)", "for (let k = 1; k <= n - 1; k++)"],
   ["computer may eat its own", "const ids = legal(r, i);", "const ids = Array.from({ length: r.n }, (_, k) => k).filter((k) => !r.eaten.includes(k));"],
 ];
+// the online game (js/game.mjs)
+const GFILE = new URL("../js/game.mjs", import.meta.url);
+const gorig = readFileSync(GFILE, "utf8");
+const GBREAKS = [
+  ["online: poisons on the table mid-round", "poison: done ? r.poison : null,", "poison: r.poison,"],
+  ["online: picks one at a time", "return [0, 1].filter((i) => s.r.poison[i] < 0);", "return [0, 1].filter((i) => s.r.poison[i] < 0).slice(0, 1);"],
+  ["online: same pick allowed", "if (samePoison(s.r)) {", "if (false) {"],
+  ["online: private view shows the other's pick", "const p = s.r.poison[seat];", "const p = s.r.poison[1 - seat];"],
+  ["online: computer presses Next for the people", "return { t: \"pass\" };", "return p.phase === \"result\" ? { t: \"next\" } : { t: \"pass\" };"],
+  ["online: no poisoning stops the game", "s.phase = s.m.over ? \"over\" : \"result\";", "s.phase = \"result\";"],
+  ["online: Play again keeps the old score", "s.m = newMatch(s.m.win);", ""],
+  ["online: odds count your own pick", "const k = legal(r, i).length;", "const k = r.n - r.eaten.length;"],
+];
 let caught = 0;
-try {
-  for (const [name, from, to] of BREAKS) {
-    if (!orig.includes(from)) { console.log(`SKIP ${name}: text not found`); continue; }
-    writeFileSync(FILE, orig.replace(from, to));
-    const r = spawnSync(process.execPath, ["--test", "--test-reporter=tap", "tests/poison.test.mjs"], { cwd: new URL("..", import.meta.url), encoding: "utf8" });
+const run = (file, src, list) => {
+  for (let [name, from, to] of list) {
+    if (!src.includes(from) && src.includes(from.replace(/\n/g, "\r\n"))) { from = from.replace(/\n/g, "\r\n"); to = to.replace(/\n/g, "\r\n"); }   // a CRLF checkout
+    if (!src.includes(from)) { console.log(`SKIP ${name}: text not found`); continue; }
+    writeFileSync(file, src.replace(from, to));
+    const r = spawnSync(process.execPath, ["--test", "--test-reporter=tap", "tests/poison.test.mjs", "tests/game.test.mjs"], { cwd: new URL("..", import.meta.url), encoding: "utf8" });
     const fails = (r.stdout.match(/^# fail (\d+)/m) || [])[1];
     const ok = r.status !== 0;
     if (ok) caught++;
     console.log(`${ok ? "caught" : "MISSED"}  ${name}  (${fails || "?"} failing)`);
+    writeFileSync(file, src);
   }
-} finally { writeFileSync(FILE, orig); }
-console.log(`${caught} of ${BREAKS.length} breaks caught`);
-process.exit(caught === BREAKS.length ? 0 : 1);
+};
+try { run(FILE, orig, BREAKS); run(GFILE, gorig, GBREAKS); }
+finally { writeFileSync(FILE, orig); writeFileSync(GFILE, gorig); }
+const all = BREAKS.length + GBREAKS.length;
+console.log(`${caught} of ${all} breaks caught`);
+process.exit(caught === all ? 0 : 1);

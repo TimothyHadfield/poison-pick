@@ -1,8 +1,12 @@
-// Poison Pick: the page. Setup, secret picks (with hand-the-phone covers), turns, the computer, results, odds, settings.
+// Poison Pick: the page. Setup, secret picks (with hand-the-phone covers), turns, the computer, online rooms,
+// results, odds, settings. The online room is the shared kit js/online.js (loaded only when someone opens
+// Online or comes back to a room); the online game itself is js/game.mjs.
 import { CFG, newMatch, newRound, setPoison, samePoison, repick, canPick, pick, endRound, botPoison, botPick, starterLoses } from "./poison.mjs";
 import { THEMES, themeById, makePile, drawItem, gridFor } from "./treats.mjs";
+import { game, poisonOdds } from "./game.mjs";
 
 const FX = window.FX;
+const ONLINE_URL = "./online.js?v=9e5f984d";   // node _online/tools/stamp.mjs
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const BUILD = (document.querySelector("script[data-version]") || { dataset: {} }).dataset.version || "0";
@@ -14,9 +18,9 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
   del(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } },
 };
-const SET_DEF = { mode: "two", names: ["", ""], win: CFG.win, buzz: true };
+const SET_DEF = { mode: "two", names: ["", ""], win: CFG.win, buzz: true, netName: "" };
 const settings = Object.assign({}, SET_DEF, store.get("poison:settings", {}));
-if (!["two", "cpu"].includes(settings.mode)) settings.mode = "two";
+if (!["two", "cpu", "net"].includes(settings.mode)) settings.mode = "two";
 if (!CFG.wins.includes(settings.win)) settings.win = CFG.win;
 if (!Array.isArray(settings.names)) settings.names = ["", ""];
 const saveSettings = () => store.set("poison:settings", settings);
@@ -31,16 +35,26 @@ if (FX && FX.define) {
     k.tone({ f: 523, f2: 125, dur: 0.7, type: "triangle", vol: 0.3, at: 0.02 });
     for (let i = 0; i < 5; i++) { const f = k.rnd(300, 700); k.tone({ f, f2: f * 1.8, dur: 0.06, vol: 0.12, at: 0.35 + i * 0.09 }); }
   }, "moves");
+  // the held breath before a bite: two heartbeats
+  FX.define("heart", (k) => {
+    for (const at of [0, 0.16, 0.5, 0.66]) k.tone({ f: 70, f2: 48, dur: 0.11, type: "sine", vol: 0.5, at });
+  }, "moves");
 }
+const BITE_MS = 850;                 // the suspense between "Eat it" and knowing
 
 // ------------------------------------------------------------------ game holder
 // G: { gid, mode, names, m (match), r (round), pile, phase: secret | turns | result | over,
 //      order (who picks secretly first, second), sp (how many secret picks are in), cover, sel, last }
+// Online: G is rebuilt from the room's snapshot (mode "net", me = my seat); NET holds the kit's room.
 let G = null, tab = "play", gen = 0, peeking = false;
 const isCpu = (i) => !!G && G.mode === "cpu" && i === 1;
 const other = (i) => 1 - i;
 const nameOf = (i) => G.names[i];
-function saveGame() { if (G) store.set("poison:game", { ...G, sel: null }); }
+// the seat this screen belongs to: you vs the computer (left), your seat online, nobody on a passed phone
+const meSeat = () => (!G ? -1 : G.mode === "cpu" ? 0 : G.mode === "net" ? G.me : -1);
+const isNet = () => !!G && G.mode === "net";
+function saveGame() { if (G && G.mode !== "net") store.set("poison:game", { ...G, sel: null, busy: false, cpuBusy: false }); }
+const record = () => Object.assign({ w: 0, l: 0 }, store.get("poison:record", {}));
 
 const randN = () => CFG.minN + Math.floor(Math.random() * (CFG.maxN - CFG.minN + 1));
 function startGame() {
@@ -72,6 +86,12 @@ const pickerNow = () => G.order[G.sp];
 // ------------------------------------------------------------------ actions
 function confirmPoison() {
   if (!G || G.phase !== "secret" || G.cover || G.sel == null) return;
+  if (isNet()) {
+    const id = G.sel; G.r.poison[G.me] = id; G.sel = null;
+    FX && FX.play("place"); buzz(20); renderGame();
+    netAct({ t: "poison", id });
+    return;
+  }
   const i = pickerNow();
   setPoison(G.r, i, G.sel);
   G.sel = null; G.sp++;
@@ -85,40 +105,73 @@ function confirmPoison() {
   G.phase = "turns"; G.cover = G.mode === "two";
   saveGame(); renderGame();
 }
+// Eat: the treat is lifted and held up for a moment (a heartbeat) before anyone knows. Then a crunch, or poison.
 function eat(i, id) {
-  if (!G || G.phase !== "turns" || G.cover) return;
+  if (!G || G.phase !== "turns" || G.cover || G.busy) return;
   const r = G.r;
   if (G.mode === "two" && r.turn === i && r.poison[i] === id) { toast("That's your own poison: pick another."); FX && FX.play("miss"); return; }
-  const res = pick(r, i, id);
-  if (!res) return;
-  G.sel = null;
+  if (isNet()) {
+    if (r.turn !== G.me || !canPick(r, i, id)) return;
+    G.busy = true; G.sel = null; NET.tapAt = performance.now();
+    renderGame(); biteStart(id);
+    netAct({ t: "eat", id });
+    return;
+  }
+  if (!canPick(r, i, id)) return;
+  G.busy = true; G.sel = null;
+  renderGame(); biteStart(id);
+  const my = gen;
+  setTimeout(() => { if (my !== gen || !G) return; G.busy = false; resolveEat(i, id); }, BITE_MS);
+}
+function biteStart(id) {
+  G.biteId = id;
+  const el = $(`.it[data-id="${id}"]`); if (el) el.classList.add("biting");
+  FX && FX.play("heart"); buzz(12);
+}
+function resolveEat(i, id) {
+  const r = G.r, res = pick(r, i, id);
+  if (!res) { renderGame(); return; }
+  if (res === "poison") {
+    const w = endRound(G.m, r);
+    G.last = { loser: i, w, id };
+    G.phase = G.m.over ? "over" : "result";
+    if (G.m.over && G.mode === "cpu") { const rec = record(); rec[G.m.winner === 0 ? "w" : "l"]++; store.set("poison:record", rec); }
+  }
+  saveGame(); renderGame();
+  afterBite(res, id);
+}
+// what everyone sees and hears once a bite is known (local and online)
+function afterBite(res, id) {
   const el = $(`.it[data-id="${id}"]`);
   if (res === "safe") {
     FX && FX.play("crunch", { pitch: 0.9 + Math.random() * 0.2 }); buzz(15);
-    saveGame(); renderGame();
+    safePop(el);
     return;
   }
-  // poisoned
-  const w = endRound(G.m, r);
-  G.last = { loser: i, w, id };
-  G.phase = G.m.over ? "over" : "result";
-  saveGame(); renderGame();
   FX && FX.play("poison"); buzz([60, 50, 120]);
   bigMsg("Poisoned!", "bad");
   const table = $(".table"); if (FX && table) { FX.flash && FX.flash(table, "rgba(178,102,255,.45)"); }
-  if (el && FX && FX.shake) FX.shake($(`.it[data-id="${id}"]`) || el);
+  if (el && FX && FX.shake) FX.shake(el);
   const my = gen;
   setTimeout(() => { if (my === gen) bigMsg(""); }, 1300);
   if (G.m.over) setTimeout(() => {
     if (my !== gen || !G || !G.m.over) return;
-    const iWon = G.mode === "cpu" ? G.m.winner === 0 : true;
+    const me = meSeat(), iWon = me >= 0 ? G.m.winner === me : true;
     FX && FX.play(iWon ? "win" : "lose"); FX && FX.celebrate && FX.celebrate({ kind: iWon ? "win" : "lose" });
     openResults();
   }, 1500);
 }
+// a small green "Safe" that floats up from where the treat was
+function safePop(el) {
+  const table = $(".table"); if (!table || !el) return;
+  const t = table.getBoundingClientRect(), b = el.getBoundingClientRect();
+  const p = document.createElement("span"); p.className = "safe-pop"; p.textContent = "Safe";
+  p.style.left = (b.left - t.left + b.width / 2) + "px"; p.style.top = (b.top - t.top + b.height / 2) + "px";
+  table.appendChild(p); setTimeout(() => p.remove(), 900);
+}
 // the computer's turn: a short think, it lifts one, then eats it
 function maybeCpu() {
-  if (!G || G.phase !== "turns" || G.cover || !isCpu(G.r.turn) || G.cpuBusy) return;
+  if (!G || G.phase !== "turns" || G.cover || !isCpu(G.r.turn) || G.cpuBusy || G.busy) return;
   const my = gen, r = G.r; G.cpuBusy = true;
   setTimeout(() => {
     if (my !== gen || !G || G.r !== r) return;
@@ -130,6 +183,103 @@ function nextRound() {
   if (!G || G.phase !== "result") return;
   gen++; G.cpuBusy = false;
   dealRound(); renderGame();
+}
+
+// ------------------------------------------------------------------ online (the shared kit)
+const NET = { room: null, loading: null, snap: null, busy: false, msg: "", biteKey: "", biting: false, tapAt: 0, same: 0 };
+const netOn = () => !!(NET.snap && ["lobby", "joining", "playing", "finished"].includes(NET.snap.status));
+const netPlaying = (s = NET.snap) => !!(s && (s.status === "playing" || s.status === "finished") && s.pub);
+function loadNet() {
+  if (NET.room) return Promise.resolve(NET.room);
+  if (!NET.loading) NET.loading = import(ONLINE_URL).then((m) => {
+    const r = m.createOnline({ game, gameId: "poison-pick", botDelayMs: 900 });
+    r.on("change", onSnap);
+    r.on("error", (m2) => toast(typeof m2 === "string" ? m2 : (m2 && m2.message) || "Online error"));
+    NET.room = r; return r;
+  }).catch((e) => { NET.loading = null; throw e; });
+  return NET.loading;
+}
+// the table as this phone sees it, in the same shape as the local game
+function netToG(s) {
+  const p = s.pub, me = s.mySeat;
+  const r = { n: p.n, poison: p.poison ? p.poison.slice() : [-1, -1], eaten: p.eaten.slice(), turn: p.turn, over: !!p.poison, loser: p.last ? p.last.loser : -1, repicks: 0 };
+  if (!p.poison) {
+    if (me >= 0 && s.mine && s.mine.mine != null) r.poison[me] = s.mine.mine;
+    // the other pick is secret: a stand-in that matches no treat, so the shared rules (ready, canPick) still work
+    if (me >= 0 && p.picked[other(me)]) r.poison[other(me)] = p.n;
+  }
+  const keep = G && G.mode === "net" && G.pileNo === p.pileNo && G.phase === p.phase && !p.eaten.includes(G.sel) ? G.sel : null;
+  return { gid: "net:" + s.code + ":" + p.gameNo, mode: "net", me, code: s.code, names: p.names, m: p.m, r, pile: p.pile, pileNo: p.pileNo,
+    phase: p.phase, last: p.last, cover: false, sel: keep, order: [me], sp: 0, busy: false, biteId: -1 };
+}
+function onSnap(s) {
+  NET.snap = s;
+  if (["none", "closed", "left"].includes(s.status)) {
+    if (isNet()) { gen++; G = null; }
+    NET.snap = null;
+    if (s.status === "closed") toast("The room was closed.");
+    return rerender();
+  }
+  if (!netPlaying(s)) { if (isNet()) { gen++; G = null; } return rerender(); }
+  if (NET.biting) return;                                     // the bite in progress shows the newest table when it ends
+  const p = s.pub, b = p.bite, key = b ? p.pileNo + ":" + b.k : "";
+  const fresh = !isNet() || G.code !== s.code;
+  if (p.same > NET.same && !fresh) toast("You both picked the same one! New pile: pick again.");
+  NET.same = p.same;
+  if (!b || key === NET.biteKey || fresh) {                   // nothing new eaten (or we just arrived)
+    NET.biteKey = key; G = netToG(s); return rerender();
+  }
+  // somebody ate one: hold it up for a moment, then show what it was
+  NET.biteKey = key; NET.biting = true;
+  const mine = isNet() && G.busy && G.biteId === b.id;
+  if (!mine) { G.busy = true; G.sel = null; if (tab === "play") renderGame(); biteStart(b.id); }
+  const wait = mine ? Math.max(120, BITE_MS - (performance.now() - NET.tapAt)) : BITE_MS, my = gen;
+  setTimeout(() => {
+    NET.biting = false;
+    if (my !== gen || !netPlaying()) return rerender();
+    const q = NET.snap.pub; NET.biteKey = q.bite ? q.pileNo + ":" + q.bite.k : "";
+    G = netToG(NET.snap); rerender();
+    if (tab === "play") afterBite(b.res, b.id);
+  }, wait);
+}
+function rerender() { if (tab === "play") renderPlay(); else if (tab === "settings") renderSettings(); }
+async function netGo(kind) {
+  if (NET.busy) return;
+  const name = (($("#netName") || {}).value || "").trim().slice(0, 12) || "Player";
+  settings.netName = name; saveSettings();
+  const code = (($("#netCode") || {}).value || "").replace(/[\s-]/g, "").toUpperCase();
+  if (kind === "join" && !/^([0-9]{2}|[A-Z0-9]{4,8})$/.test(code)) { NET.msg = "Type the room code."; renderSetup(); return; }
+  NET.busy = true; NET.msg = ""; renderSetup();
+  let r;
+  try {
+    const o = await loadNet();
+    r = kind === "create" ? await o.createRoom({ name, seats: ["human", "empty"], options: { win: settings.win } }) : await o.joinRoom(code, name);
+  } catch (e) { r = { ok: false, message: "Online play couldn't load. Check your internet and try again." }; }
+  NET.busy = false;
+  if (!r.ok) NET.msg = r.message || "That didn't work. Try again.";
+  rerender();
+}
+// "Find players" (shared kit): lists rooms waiting for a player; a tap types the code and presses Join.
+let findWired = false;
+function wireFind() {
+  if (findWired) return;
+  findWired = true;
+  import(ONLINE_URL).then((m) => m.findPlayers({ online: loadNet, code: "#netCode", join: '[data-act="netjoin"]', create: '[data-act="netcreate"]' }))
+    .catch(() => { findWired = false; });
+}
+async function netAct(a) {
+  if (!NET.room) return;
+  const r = await NET.room.act(a);
+  if (!r.ok) {
+    if (r.message && !r.stale) toast(r.message);
+    if (isNet() && NET.snap && netPlaying()) { G = netToG(NET.snap); rerender(); }   // undo what this phone showed early
+  }
+}
+function netLeave() {
+  const r = NET.room; NET.snap = null; NET.biteKey = ""; NET.same = 0;
+  if (isNet()) { gen++; G = null; }
+  if (r) r.leave();
+  closeSheet(); setTab("play");
 }
 
 // ------------------------------------------------------------------ the pile
@@ -162,11 +312,13 @@ function updatePile() {
   const pile = $(".pile"); if (!pile) return;
   if (pile.dataset.no !== String(G.pileNo)) buildPile();
   const r = G.r, done = G.phase === "result" || G.phase === "over";
-  // whose own poison this screen may show: the human's in vs-computer; the mover's while they hold Peek
-  const mine = G.mode === "cpu" ? (r.poison[0] >= 0 && !G.cover ? 0 : -1) : (peeking && G.phase === "turns" && !G.cover ? r.turn : -1);
+  // whose own poison this screen may show: yours (vs computer, online); the mover's while they hold Peek
+  const me = meSeat();
+  const mine = me >= 0 ? (r.poison[me] >= 0 && !G.cover ? me : -1) : (peeking && G.phase === "turns" && !G.cover ? r.turn : -1);
   pile.querySelectorAll(".it").forEach((b) => {
     const id = +b.dataset.id, eaten = r.eaten.includes(id), fatal = done && G.last && G.last.id === id;
     if (eaten && !fatal && !b.classList.contains("gone")) b.classList.add("eaten");
+    b.classList.toggle("biting", !!G.busy && G.biteId === id && !eaten);
     b.classList.toggle("fatal", !!fatal);
     b.classList.toggle("sel", G.sel === id);
     b.dataset.who = G.sel === id ? selWho() : "";
@@ -181,18 +333,29 @@ function updatePile() {
 }
 const selWho = () => (G.phase === "secret" ? pickerNow() : G.r.turn);
 function tappable(id) {
-  if (!G || G.cover) return false;
-  const r = G.r;
+  if (!G || G.cover || G.busy) return false;
+  const r = G.r, me = meSeat();
+  if (isNet()) {
+    if (G.phase === "secret") return me >= 0 && r.poison[me] < 0;
+    if (G.phase !== "turns" || r.turn !== me) return false;
+  }
   if (G.phase === "secret") return !isCpu(pickerNow());
   if (G.phase !== "turns" || isCpu(r.turn)) return false;
   if (r.eaten.includes(id)) return false;
-  if (G.mode === "cpu" && r.poison[0] === id) return false;    // your own, shown locked
+  if (me >= 0 && r.poison[me] === id) return false;    // your own, shown locked
   return true;
 }
 
 // ------------------------------------------------------------------ the table
 function phaseText() {
   const r = G.r, nm = G.names, cpu = G.mode === "cpu";
+  if (isNet()) {
+    const me = G.me, op = other(me);
+    if (G.phase === "secret") return r.poison[me] < 0 ? `Pick ${nm[op]}'s poison` : `Waiting for ${nm[op]}…`;
+    if (G.phase === "turns") return G.busy ? "Biting…" : r.turn === me ? "Your turn: eat one" : `${nm[op]} is picking…`;
+    if (G.phase === "over") return G.m.winner === me ? "You win!" : nm[G.m.winner] + " wins";
+    return G.last ? (G.last.loser === me ? "You ate the poison!" : `${nm[G.last.loser]} ate the poison!`) : "";
+  }
   if (G.phase === "secret") {
     const i = pickerNow();
     if (G.cover) return "Secret pick";
@@ -223,8 +386,24 @@ function scoreHTML() {
   return [0, 1].map((i) => `<div class="pl p${i}${live && r.turn === i ? " turn" : ""}${(G.phase === "result" || G.phase === "over") && G.last && G.last.w === i ? " won" : ""}">
     <span class="nm">${esc(nameOf(i))}</span><span class="pips" aria-label="${m.points[i]} points">${Array.from({ length: m.win }, (_, k) => `<i class="${k < m.points[i] ? "on" : ""}"></i>`).join("")}</span></div>`).join("");
 }
+// "1 in 7 is poison": what the mover risks with this bite if they had no idea which one it is
+const oddsTxt = () => { const p = poisonOdds(G.r, G.r.turn); return p ? `1 in ${Math.round(1 / p)} is poison` : ""; };
 function actionsHTML() {
   const r = G.r, nm = G.names, cpu = G.mode === "cpu";
+  if (isNet()) {
+    const me = G.me, op = other(me);
+    if (G.phase === "secret") {
+      if (r.poison[me] >= 0) return `<div class="wait">Waiting for ${esc(nm[op])} to pick…</div>`;
+      return `<button class="btn big warm" data-act="poison" ${G.sel == null ? "disabled" : ""}>Poison this one<span class="sub">${G.sel == null ? "tap one in the pile" : "for " + esc(nm[op])}</span></button>`;
+    }
+    if (G.phase === "turns") {
+      if (G.busy) return `<div class="wait">Biting…</div>`;
+      if (r.turn !== me) return `<div class="wait">${esc(nm[op])} is picking…</div>`;
+      return `<button class="btn big warm" data-act="eat" ${G.sel == null ? "disabled" : ""}>Eat it<span class="sub">${G.sel == null ? "tap one in the pile" : oddsTxt()}</span></button>`;
+    }
+    if (G.phase === "result") return `<button class="btn big warm" data-act="next">Next round<span class="sub">${G.m.starter === me ? "you go" : esc(nm[G.m.starter]) + " goes"} first</span></button>`;
+    return `<button class="btn big" data-act="netleave">Leave</button><button class="btn big warm" data-act="again">Play again</button>`;
+  }
   if (G.phase === "secret") {
     const i = pickerNow();
     if (G.cover) return `<button class="btn big warm" data-act="uncover">${esc(nm[i])}: I'm ready<span class="sub">only ${esc(nm[i])} looks</span></button>`;
@@ -234,7 +413,8 @@ function actionsHTML() {
     if (G.cover) return `<button class="btn big warm" data-act="uncover">Start eating<span class="sub">${esc(nm[r.turn])} first</span></button>`;
     if (isCpu(r.turn)) return `<div class="wait">The computer is picking…</div>`;
     const peek = cpu ? "" : `<button class="btn peek" data-act="peek" aria-label="Hold to see your own poison"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span>Hold: yours</span></button>`;
-    return `${peek}<button class="btn big warm" data-act="eat" ${G.sel == null ? "disabled" : ""}>Eat it<span class="sub">${G.sel == null ? "tap one in the pile" : cpu ? "your turn" : esc(nm[r.turn])}</span></button>`;
+    if (G.busy) return `${peek}<div class="wait">Biting…</div>`;
+    return `${peek}<button class="btn big warm" data-act="eat" ${G.sel == null ? "disabled" : ""}>Eat it<span class="sub">${G.sel == null ? "tap one in the pile" : oddsTxt()}</span></button>`;
   }
   if (G.phase === "result") return `<button class="btn big warm" data-act="next">Next round<span class="sub">${esc(nm[G.m.starter])} ${cpu && G.m.starter === 0 ? "go" : "goes"} first</span></button>`;
   return `<button class="btn big" data-act="results">Results</button><button class="btn big warm" data-act="again">New game</button>`;
@@ -267,15 +447,44 @@ function toast(t) {
 
 // ------------------------------------------------------------------ setup screen
 function renderSetup() {
-  const v = $("#v-play"), cpu = settings.mode === "cpu";
+  const v = $("#v-play"), mode = settings.mode, cpu = mode === "cpu";
+  const s = NET.snap, inRoom = s && (s.status === "lobby" || s.status === "joining");
+  let body;
+  if (inRoom) body = lobbyHTML(s);
+  else if (mode === "net") body = netFormHTML();
+  else {
+    const rec = record(), recTxt = cpu && rec.w + rec.l ? ` · record ${rec.w}–${rec.l}` : "";
+    body = `${cpu ? "" : `<div class="names">${[0, 1].map((i) => `<input class="txt" data-name="${i}" maxlength="12" placeholder="Player ${i + 1}" value="${esc(settings.names[i] || "")}" aria-label="Name of player ${i + 1}">`).join("")}</div>`}
+    <div class="starts"><button class="btn big warm" data-act="play">Play<span class="sub">first to ${settings.win} · ${cpu ? "you go first" + recTxt : "one phone, passed"}</span></button></div>`;
+  }
   v.innerHTML = `<div class="setup">
     <div class="hero"><img src="icon.svg" alt=""><h1>Poison Pick</h1></div>
-    <div class="lbl-row"><span class="label">Play</span><button class="q" data-act="rules" aria-label="Rules">?</button></div>
-    <div class="seg"><button data-mode="two" aria-pressed="${!cpu}">2 players</button><button data-mode="cpu" aria-pressed="${cpu}">Vs computer</button></div>
-    ${cpu ? "" : `<div class="names">${[0, 1].map((i) => `<input class="txt" data-name="${i}" maxlength="12" placeholder="Player ${i + 1}" value="${esc(settings.names[i] || "")}" aria-label="Name of player ${i + 1}">`).join("")}</div>`}
-    <div class="starts"><button class="btn big warm" data-act="play">Play<span class="sub">first to ${settings.win} · ${cpu ? "you go first" : "one phone, passed"}</span></button></div>
+    <p class="tagline">Poison a treat for your rival. Don't eat the one they poisoned for you.</p>
+    ${inRoom ? "" : `<div class="lbl-row"><span class="label">Play</span><button class="q" data-act="rules" aria-label="Rules">?</button></div>
+    <div class="seg"><button data-mode="two" aria-pressed="${mode === "two"}">2 players</button><button data-mode="cpu" aria-pressed="${cpu}">Vs computer</button><button data-mode="net" aria-pressed="${mode === "net"}">Online</button></div>`}
+    ${body}
     <div class="links"><button class="btn small ghost" data-act="rules">Rules</button><a class="btn small ghost" href="../">All games</a></div>
   </div>`;
+  if ($("#netCode")) wireFind();
+}
+function netFormHTML() {
+  const nm = settings.netName || "";
+  return `<input type="text" class="txt" id="netName" maxlength="12" placeholder="Your name" autocomplete="nickname" value="${esc(nm)}" aria-label="Your name">
+    <button class="btn big warm" data-act="netcreate" ${NET.busy ? "disabled" : ""}>Make a room<span class="sub">first to ${settings.win} · each on your own phone</span></button>
+    <div class="row"><input type="text" class="txt grow" id="netCode" maxlength="5" placeholder="Room code" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="Room code">
+    <button class="btn primary" data-act="netjoin" ${NET.busy ? "disabled" : ""}>Join</button></div>
+    ${NET.busy ? `<p class="muted small center">Connecting…</p>` : ""}
+    ${NET.msg ? `<p class="bad small center">${esc(NET.msg)}</p>` : ""}`;
+}
+function lobbyHTML(s) {
+  if (s.status === "joining") return `<p class="muted center">${s.askingHost ? "Waiting for the host to let you in…" : "Joining " + esc(s.code) + "…"}</p><button class="btn" data-act="netleave">Cancel</button>`;
+  const ppl = s.seats.map((q, i) => ({ q, i })).filter((x) => x.q.kind === "human"), n = ppl.length, win = (s.options || {}).win || CFG.win;
+  return `<div class="label center">Room code</div><div class="net-code" id="netCodeShow">${esc(s.code)}</div>
+    <p class="muted small center">Your friend opens Poison Pick, taps Online and types the code.</p>
+    <div class="lbl-row"><span class="label">In the room · ${n} of 2</span></div>
+    <div class="net-people">${ppl.map((x) => `<span class="pchip${x.i === s.mySeat ? " me" : ""}"><i></i><span>${esc(x.q.name)}${x.q.isHost ? " · host" : ""}</span></span>`).join("")}</div>
+    ${s.isHost ? `<button class="btn big warm" data-act="netstart" ${n >= 2 ? "" : "disabled"}>Start<span class="sub">${n >= 2 ? "first to " + win : "waiting for 1 more"}</span></button>` : `<p class="muted center">Waiting for the host to start · first to ${win}</p>`}
+    <button class="btn small ghost" data-act="netleave">Leave</button>`;
 }
 function renderPlay() { if (G) renderGame(); else renderSetup(); }
 
@@ -283,12 +492,12 @@ function renderPlay() { if (G) renderGame(); else renderSetup(); }
 function openResults() {
   if (!G) return;
   const m = G.m, nm = G.names, cpu = G.mode === "cpu";
-  const title = cpu ? (m.winner === 0 ? "You win!" : "The computer wins") : nm[m.winner] + " wins!";
+  const title = cpu ? (m.winner === 0 ? "You win!" : "The computer wins") : isNet() ? (m.winner === G.me ? "You win!" : nm[m.winner] + " wins") : nm[m.winner] + " wins!";
   const rows = m.hist.map((h, k) => `<tr><td>${k + 1}</td><td>${esc(nm[h.starter])}</td><td>${h.eaten} of ${h.n}</td><td><b class="${h.w ? "pb" : "pa"}">${esc(nm[h.w])}</b></td></tr>`).join("");
   openSheet(`<div class="row"><h3 class="grow">${esc(title)}</h3><button class="btn small" data-act="close">Close</button></div>
     <div class="final"><span class="a">${m.points[0]}</span><span class="d">–</span><span class="b">${m.points[1]}</span></div>
     <table class="nums"><thead><tr><th>Round</th><th>First</th><th>Eaten</th><th>Point</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="row"><button class="btn grow" data-act="close">See the pile</button><button class="btn warm grow" data-act="again">New game</button></div>`);
+    <div class="row"><button class="btn grow" data-act="close">See the pile</button><button class="btn warm grow" data-act="again">${isNet() ? "Play again" : "New game"}</button></div>`);
 }
 function renderOdds() {
   const ns = []; for (let n = CFG.minN; n <= CFG.maxN; n++) ns.push(n);
@@ -316,7 +525,7 @@ function renderSettings() {
     <span class="label">Sound and motion</span><div id="fxset"></div>
     <span class="label">More</span>
     <div class="row wrap"><button class="btn small" data-act="rules">Rules</button><a class="btn small" href="../">All games</a></div>
-    ${G && !G.m.over ? `<button class="btn danger" data-act="quit">Quit this game</button>` : ""}
+    ${netOn() ? `<button class="btn danger" data-act="netleave">Leave the room</button>` : G && !G.m.over ? `<button class="btn danger" data-act="quit">Quit this game</button>` : ""}
     <span class="muted small">Build ${esc(BUILD)}</span>
   </div>`;
   if (FX && FX.renderSettings) FX.renderSettings($("#fxset"));
@@ -347,7 +556,8 @@ function openRules() {
     <li><b>Eat the poison picked for you and you lose the round:</b> the other player gets a point.</li>
     <li>You can't eat your own pick. Remember where it is! (Hold <b>yours</b> to check while the other player looks away.)</li>
     <li>Same pick for both: a new pile, pick again. Who eats first swaps every round.</li>
-    <li><b>First to ${settings.win} points wins</b> (change it in Settings).</li></ul>`);
+    <li><b>First to ${settings.win} points wins</b> (change it in Settings).</li></ul>
+    <p><b>Online:</b> one player makes a room, the other joins with its 2-digit code (or Find players). Each picks on their own phone.</p>`);
 }
 
 // ------------------------------------------------------------------ tabs + events
@@ -365,7 +575,10 @@ document.addEventListener("pointerup", unpeek);
 document.addEventListener("pointercancel", unpeek);
 document.addEventListener("contextmenu", (e) => { if (e.target.closest(".peek, .it")) e.preventDefault(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) unpeek(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePop(); closeSheet(); } });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closePop(); closeSheet(); }
+  if (e.key === "Enter" && e.target.id === "netCode") { e.preventDefault(); netGo("join"); }
+});
 document.addEventListener("click", (e) => {
   const q = e.target.closest("[data-pop]");
   if (q) { e.stopPropagation(); if (popEl && popEl._for === q) { closePop(); return; } openPop(q, q.dataset.pop); popEl._for = q; return; }
@@ -387,10 +600,14 @@ document.addEventListener("click", (e) => {
   else if (a === "uncover") { G.cover = false; G.sel = null; saveGame(); renderGame(); }
   else if (a === "poison") confirmPoison();
   else if (a === "eat") { if (G && G.sel != null) eat(G.r.turn, G.sel); }
-  else if (a === "next") nextRound();
+  else if (a === "next") { if (isNet()) { if (G.phase === "result") { b.disabled = true; netAct({ t: "next" }); } } else nextRound(); }
   else if (a === "results") openResults();
-  else if (a === "again") { closeSheet(); gen++; G = null; store.del("poison:game"); renderSetup(); }
+  else if (a === "again") { closeSheet(); if (isNet()) { b.disabled = true; netAct({ t: "again" }); return; } gen++; G = null; store.del("poison:game"); renderSetup(); }
   else if (a === "quit") quitGame();
+  else if (a === "netcreate") netGo("create");
+  else if (a === "netjoin") netGo("join");
+  else if (a === "netleave") netLeave();
+  else if (a === "netstart") { if (NET.room) NET.room.start().then((r) => { if (!r.ok) toast(r.message); }); }
 });
 document.addEventListener("input", (e) => { const n = e.target.closest("[data-name]"); if (n) { settings.names[+n.dataset.name] = n.value.slice(0, 12); saveSettings(); } });
 document.addEventListener("change", (e) => { if (e.target.id === "setBuzz") { settings.buzz = e.target.checked; saveSettings(); if (settings.buzz) buzz(30); } });
@@ -406,7 +623,9 @@ function boot() {
     if (G.mode === "two" && G.phase === "secret") G.cover = true;    // a reload never shows a half-made secret pick
   } else store.del("poison:game");
   setTab("play");
-  if (window.PWA) PWA.safeToReload = () => (!G || G.m.over) && !$(".sheet-back") && !(document.activeElement && document.activeElement.closest && document.activeElement.closest("input"));
-  window.PoisonApp = { get G() { return G; }, settings, eat, canPick };
+  // back into the room after a reload (loads the kit only if this browser was in one)
+  try { if (localStorage.getItem("online.poison-pick")) loadNet().then((o) => o.resume()).catch(() => {}); } catch (e) { /* no storage */ }
+  if (window.PWA) PWA.safeToReload = () => !netOn() && (!G || G.m.over) && !$(".sheet-back") && !(document.activeElement && document.activeElement.closest && document.activeElement.closest("input"));
+  window.PoisonApp = { get G() { return G; }, get snap() { return NET.snap; }, settings, eat, canPick };
 }
 boot();
