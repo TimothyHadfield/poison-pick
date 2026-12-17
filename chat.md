@@ -11,3 +11,6 @@
 - Played it headless; review in `docs/review-2026-12-16.md` (the bite had no suspense; no sense of rising danger; no online).
 - Build 3: online (kit + Find players + 2-digit codes, `js/game.mjs`), bite suspense, 1-in-N on Eat, home line, record vs computer. Tests 15, mutation 23/23, pwa 18/18, two-browser on real Firestore.
 - Bug found by the two-browser run: online `canPick` was always false because the other pick was unknown (-1 = not ready); fixed with a stand-in id past the pile.
+
+## 2026-12-16: in person + remote pass, build 4 (builder, brief `manager-data/briefs/minigames-inperson-remote-brief-2026-12-16.md`)
+- Tim: "make each one supported so that you can play in person well and easily, but also a remot option". Online already needs no talking. Home restructured to the wording shared by all 8 mini games: big "Online: your own phones" button, then "Together: one phone" over 2 players / Vs computer. Live f425fb2.

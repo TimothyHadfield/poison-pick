@@ -1,7 +1,12 @@
 # Poison Pick: progress
 
 ## START HERE
-Built 2026-12-16 by one builder from the manager's brief (`Code Projects/manager-data/briefs/poison-pick-brief-2026-12-16.md`). **Build 3** (Settings shows "Build 3"): polish pass + online (brief `manager-data/briefs/minigames-polish-brief-2026-12-16.md`; review in `docs/review-2026-12-16.md`).
+Built 2026-12-16 by one builder from the manager's brief (`Code Projects/manager-data/briefs/poison-pick-brief-2026-12-16.md`). **Build 4** (Settings shows "Build 4"): shared home wording (below). Build 3: polish pass + online (brief `manager-data/briefs/minigames-polish-brief-2026-12-16.md`; review in `docs/review-2026-12-16.md`).
+
+## Build 4 (2026-12-16, in person + remote pass) — LIVE, commit `f425fb2`
+- Brief `manager-data/briefs/minigames-inperson-remote-brief-2026-12-16.md`. Home now matches the other 7 mini games: a big warm **"Online: your own phones"** button (note "apart or in the same room") on top, then the label **"Together: one phone"** over the seg **2 players / Vs computer** (the 3-way seg lost its "Online" part), names, Play. Online form gets a Back button (returns to the last one-phone mode, `settings.back`). Rules sheet says the same two names.
+- Remote checked: online already needs nothing said out loud (secret picks and eating on each phone), so no game change. One phone keeps its covers (needed for secret picks).
+- Checks build 4: `npm test` 15/15; phone-view 393 (home, online form) and 1440 desktop: no console errors, no overflow, no scroll; LIVE `tests/two-browsers.mjs` all ok (14).
 
 ## Build 3 (2026-12-16, polish pass)
 - **Online** (shared `_online` kit, gameId `poison-pick`, online.js stamp `9e5f984d`, copied unchanged): Play → **Online** → name, **Make a room** (2-digit code, first to = your Settings value), **Find players** (kit button + live list), code box + Join. Lobby: big code, who's in, Start (host, needs 2 people), Leave. Each phone picks its poison at the same time and sees only its own pick (locked, like vs computer); no covers. Next round / Play again from either phone; Leave in the over screen and Settings. `js/game.mjs` = the kit shape (secret picks in `privateView`, poisons public only after the round). A seat the kit hands to a computer (person away 60 s) plays at random and never presses Next/Play again ("pass"). Reload puts you back in the room (`resume`).
