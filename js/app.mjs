@@ -460,9 +460,11 @@ function renderSetup() {
   v.innerHTML = `<div class="setup">
     <div class="hero"><img src="icon.svg" alt=""><h1>Poison Pick</h1></div>
     <p class="tagline">Poison a treat for your rival. Don't eat the one they poisoned for you.</p>
-    ${inRoom ? "" : `<div class="lbl-row"><span class="label">Play</span><button class="q" data-act="rules" aria-label="Rules">?</button></div>
-    <div class="seg"><button data-mode="two" aria-pressed="${mode === "two"}">2 players</button><button data-mode="cpu" aria-pressed="${cpu}">Vs computer</button><button data-mode="net" aria-pressed="${mode === "net"}">Online</button></div>`}
+    ${inRoom || mode === "net" ? "" : `<button class="btn big warm" data-mode="net">Online: your own phones<span class="sub">apart or in the same room</span></button>
+    <div class="lbl-row"><span class="label">Together: one phone</span><button class="q" data-act="rules" aria-label="Rules">?</button></div>
+    <div class="seg"><button data-mode="two" aria-pressed="${mode === "two"}">2 players</button><button data-mode="cpu" aria-pressed="${cpu}">Vs computer</button></div>`}
     ${body}
+    ${!inRoom && mode === "net" ? `<button class="btn small ghost" data-mode="${settings.back === "cpu" ? "cpu" : "two"}">Back</button>` : ""}
     <div class="links"><button class="btn small ghost" data-act="rules">Rules</button><a class="btn small ghost" href="../">All games</a></div>
   </div>`;
   if ($("#netCode")) wireFind();
@@ -557,7 +559,7 @@ function openRules() {
     <li>You can't eat your own pick. Remember where it is! (Hold <b>yours</b> to check while the other player looks away.)</li>
     <li>Same pick for both: a new pile, pick again. Who eats first swaps every round.</li>
     <li><b>First to ${settings.win} points wins</b> (change it in Settings).</li></ul>
-    <p><b>Online:</b> one player makes a room, the other joins with its 2-digit code (or Find players). Each picks on their own phone.</p>`);
+    <p><b>Online: your own phones.</b> One player makes a room, the other joins with Find players or its 2-digit code. Each picks on their own phone, so it works apart too. <b>Together: one phone.</b> Pass it between you, or play the computer.</p>`);
 }
 
 // ------------------------------------------------------------------ tabs + events
@@ -584,7 +586,7 @@ document.addEventListener("click", (e) => {
   if (q) { e.stopPropagation(); if (popEl && popEl._for === q) { closePop(); return; } openPop(q, q.dataset.pop); popEl._for = q; return; }
   closePop();
   const tb = e.target.closest("#tabs [data-tab]"); if (tb) { setTab(tb.dataset.tab); return; }
-  const md = e.target.closest("[data-mode]"); if (md) { settings.mode = md.dataset.mode; saveSettings(); renderSetup(); return; }
+  const md = e.target.closest("[data-mode]"); if (md) { if (md.dataset.mode === "net" && settings.mode !== "net") settings.back = settings.mode; settings.mode = md.dataset.mode; saveSettings(); renderSetup(); return; }
   const wn = e.target.closest("[data-win]"); if (wn) { settings.win = +wn.dataset.win; saveSettings(); renderSettings(); return; }
   const it = e.target.closest(".it"); if (it && G && !it.disabled) {
     const id = +it.dataset.id;
