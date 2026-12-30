@@ -7,7 +7,7 @@ import { game, poisonOdds } from "./game.mjs";
 import { backButton, panels, askHTML } from "./back.mjs";
 
 const FX = window.FX;
-const ONLINE_URL = "./online.js?v=9e5f984d";   // node _online/tools/stamp.mjs
+const ONLINE_URL = "./online.js?v=a77165e1";   // node _online/tools/stamp.mjs
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const BUILD = (document.querySelector("script[data-version]") || { dataset: {} }).dataset.version || "0";
