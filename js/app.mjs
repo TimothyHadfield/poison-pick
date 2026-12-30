@@ -424,7 +424,7 @@ function renderGame() {
   const v = $("#v-play"); if (!G) return renderSetup();
   if (!$(".game", v) || $(".game", v).dataset.gid !== String(G.gid)) {
     v.innerHTML = `<div class="game" data-gid="${G.gid}">
-      <div class="topbar"><span class="rnd">Round<b></b></span><span class="phase"></span><button class="q" data-act="rules" aria-label="Rules">?</button></div>
+      <div class="topbar"><a class="hub" href="../" aria-label="All games"><img src="icon.svg" alt=""></a><span class="rnd">Round<b></b></span><span class="phase"></span><button class="q" data-act="rules" aria-label="Rules">?</button></div>
       <div class="score"></div>
       <div class="table"><div class="pile"></div><div class="cov"></div><div class="big-msg" id="bigMsg"></div></div>
       <div class="actions"></div>
@@ -459,7 +459,7 @@ function renderSetup() {
     <div class="starts"><button class="btn big warm" data-act="play">Play<span class="sub">first to ${settings.win} · ${cpu ? "you go first" + recTxt : "one phone, passed"}</span></button></div>`;
   }
   v.innerHTML = `<div class="setup">
-    <div class="hero"><img src="icon.svg" alt=""><h1>Poison Pick</h1></div>
+    <div class="hero"><a class="hub" href="../" aria-label="All games"><img src="icon.svg" alt=""></a><img src="icon.svg" alt=""><h1>Poison Pick</h1></div>
     <p class="tagline">Poison a treat for your rival. Don't eat the one they poisoned for you.</p>
     ${inRoom || mode === "net" ? "" : `<button class="btn big warm" data-mode="net">Online: your own phones<span class="sub">apart or in the same room</span></button>
     <div class="lbl-row"><span class="label">Together: one phone</span><button class="q" data-act="rules" aria-label="Rules">?</button></div>
