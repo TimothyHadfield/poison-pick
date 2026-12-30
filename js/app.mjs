@@ -4,6 +4,7 @@
 import { CFG, newMatch, newRound, setPoison, samePoison, repick, canPick, pick, endRound, botPoison, botPick, starterLoses } from "./poison.mjs";
 import { THEMES, themeById, makePile, drawItem, gridFor } from "./treats.mjs";
 import { game, poisonOdds } from "./game.mjs";
+import { backButton, panels, askHTML } from "./back.mjs";
 
 const FX = window.FX;
 const ONLINE_URL = "./online.js?v=9e5f984d";   // node _online/tools/stamp.mjs
@@ -616,6 +617,20 @@ document.addEventListener("change", (e) => { if (e.target.id === "setBuzz") { se
 let rzT = 0;
 addEventListener("resize", () => { clearTimeout(rzT); rzT = setTimeout(layoutPile, 60); });
 
+// ------------------------------------------------------------------ the phone's Back button
+function askLeave() {
+  if (netOn()) openSheet(askHTML("Leave the room?", "Leave", "netleave"));
+  else if (G.m.over) quitGame();
+  else openSheet(askHTML("Quit this game?", "Quit", "quit"));
+}
+function wireBack() {
+  backButton([
+    ...panels({ closeSheet, tab: () => tab, setTab }),
+    [() => G || netOn(), askLeave],
+    [() => !G && !netOn() && settings.mode === "net", () => $(".setup > [data-mode]").click()],
+  ]);
+}
+
 // ------------------------------------------------------------------ boot
 function boot() {
   if (FX) FX.init({ game: "poison-pick", accent: "#f0b354" });
@@ -624,7 +639,7 @@ function boot() {
     G = saved; G.sel = null; G.cpuBusy = false;
     if (G.mode === "two" && G.phase === "secret") G.cover = true;    // a reload never shows a half-made secret pick
   } else store.del("poison:game");
-  setTab("play");
+  setTab("play"); wireBack();
   // back into the room after a reload (loads the kit only if this browser was in one)
   try { if (localStorage.getItem("online.poison-pick")) loadNet().then((o) => o.resume()).catch(() => {}); } catch (e) { /* no storage */ }
   if (window.PWA) PWA.safeToReload = () => !netOn() && (!G || G.m.over) && !$(".sheet-back") && !(document.activeElement && document.activeElement.closest && document.activeElement.closest("input"));

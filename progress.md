@@ -1,6 +1,13 @@
 # Poison Pick: progress
 
 ## START HERE
+**Live now: build 5 (2026-12-30), fixes from a new-user test.** Older build notes follow.
+- **"First to" buttons in Settings** were 22 px wide on a phone, now 44 (`.seg button[data-win]` only: a rule for every `.seg` button squeezed "Normal" in the sound kit's Effects speed).
+- **Back button** (`js/back.mjs`, the same file in all 8 mini games): the phone's Back closes what is open one layer at a time (rules, Settings, the Online form) and asks "Quit this game?" / "Leave the room?" instead of leaving the site. `wireBack()` in app.mjs lists the layers: a new panel needs a line there.
+- Letter tails (g, p, y) on the small button lines are no longer cut.
+- Checks: new `tests/back-ui.mjs` 42 (fails on build 4), `npm test`, mutation. Not run: the real-Firestore test; Back in a live room on two real phones.
+- **Tim's calls (plainest built):** the two questions' wording.
+
 Built 2026-12-16 by one builder from the manager's brief (`Code Projects/manager-data/briefs/poison-pick-brief-2026-12-16.md`). **Build 4** (Settings shows "Build 4"): shared home wording (below). Build 3: polish pass + online (brief `manager-data/briefs/minigames-polish-brief-2026-12-16.md`; review in `docs/review-2026-12-16.md`).
 
 ## Build 4 (2026-12-16, in person + remote pass) — LIVE, commit `f425fb2`

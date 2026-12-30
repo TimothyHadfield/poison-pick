@@ -14,3 +14,6 @@
 
 ## 2026-12-16: in person + remote pass, build 4 (builder, brief `manager-data/briefs/minigames-inperson-remote-brief-2026-12-16.md`)
 - Tim: "make each one supported so that you can play in person well and easily, but also a remot option". Online already needs no talking. Home restructured to the wording shared by all 8 mini games: big "Online: your own phones" button, then "Together: one phone" over 2 players / Vs computer. Live f425fb2.
+
+## 2026-12-30: new-user fixes, build 5 (builder, manager's brief)
+- Asked: the 22 px "First to" buttons, Back left the site. Both fixed; `js/back.mjs` and `tests/back-ui.mjs` are the same files in all 8 mini games.
