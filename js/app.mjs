@@ -7,7 +7,7 @@ import { game, poisonOdds } from "./game.mjs";
 import { backButton, panels, askHTML } from "./back.mjs";
 
 const FX = window.FX;
-const ONLINE_URL = "./online.js?v=b68202f2";   // node _online/tools/stamp.mjs
+const ONLINE_URL = "./online.js?v=e980ca45";   // node _online/tools/stamp.mjs
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const BUILD = (document.querySelector("script[data-version]") || { dataset: {} }).dataset.version || "0";
@@ -187,7 +187,7 @@ function nextRound() {
 }
 
 // ------------------------------------------------------------------ online (the shared kit)
-const NET = { room: null, loading: null, snap: null, busy: false, msg: "", biteKey: "", biting: false, tapAt: 0, same: 0 };
+const NET = { room: null, loading: null, snap: null, busy: false, joining: false, msg: "", biteKey: "", biting: false, tapAt: 0, same: 0 };
 const netOn = () => !!(NET.snap && ["lobby", "joining", "playing", "finished"].includes(NET.snap.status));
 const netPlaying = (s = NET.snap) => !!(s && (s.status === "playing" || s.status === "finished") && s.pub);
 function loadNet() {
@@ -250,14 +250,15 @@ async function netGo(kind) {
   settings.netName = name; saveSettings();
   const code = (($("#netCode") || {}).value || "").replace(/[\s-]/g, "").toUpperCase();
   if (kind === "join" && !/^([0-9]{2}|[A-Z0-9]{4,8})$/.test(code)) { NET.msg = "Type the room code."; renderSetup(); return; }
-  NET.busy = true; NET.msg = ""; renderSetup();
+  NET.busy = true; NET.joining = kind === "join"; NET.msg = ""; renderSetup();
   let r;
   try {
     const o = await loadNet();
-    r = kind === "create" ? await o.createRoom({ name, seats: ["human", "empty"], options: { win: settings.win } }) : await o.joinRoom(code, name);
+    r = kind === "create" ? await o.createRoom({ name, seats: ["human", "empty"], options: { win: settings.win } })
+      : !NET.joining ? { ok: false, left: true } : await o.joinRoom(code, name);   // called off while the kit was loading
   } catch (e) { r = { ok: false, message: "Online play couldn't load. Check your internet and try again." }; }
-  NET.busy = false;
-  if (!r.ok) NET.msg = r.message || "That didn't work. Try again.";
+  NET.busy = NET.joining = false;
+  if (!r.ok && !r.left) NET.msg = r.message || "That didn't work. Try again.";   // left = went away before the host answered
   rerender();
 }
 // "Find players" (shared kit): lists rooms waiting for a player; a tap types the code and presses Join.
@@ -277,6 +278,7 @@ async function netAct(a) {
   }
 }
 function netLeave() {
+  if (NET.joining) NET.busy = NET.joining = false;   // the form can be used again at once
   const r = NET.room; NET.snap = null; NET.biteKey = ""; NET.same = 0;
   if (isNet()) { gen++; G = null; }
   if (r) r.leave();
@@ -587,7 +589,7 @@ document.addEventListener("click", (e) => {
   if (q) { e.stopPropagation(); if (popEl && popEl._for === q) { closePop(); return; } openPop(q, q.dataset.pop); popEl._for = q; return; }
   closePop();
   const tb = e.target.closest("#tabs [data-tab]"); if (tb) { setTab(tb.dataset.tab); return; }
-  const md = e.target.closest("[data-mode]"); if (md) { if (md.dataset.mode === "net" && settings.mode !== "net") settings.back = settings.mode; settings.mode = md.dataset.mode; saveSettings(); renderSetup(); return; }
+  const md = e.target.closest("[data-mode]"); if (md) { if (NET.joining) netLeave(); if (md.dataset.mode === "net" && settings.mode !== "net") settings.back = settings.mode; settings.mode = md.dataset.mode; saveSettings(); renderSetup(); return; }
   const wn = e.target.closest("[data-win]"); if (wn) { settings.win = +wn.dataset.win; saveSettings(); renderSettings(); return; }
   const it = e.target.closest(".it"); if (it && G && !it.disabled) {
     const id = +it.dataset.id;
@@ -619,14 +621,15 @@ addEventListener("resize", () => { clearTimeout(rzT); rzT = setTimeout(layoutPil
 
 // ------------------------------------------------------------------ the phone's Back button
 function askLeave() {
-  if (netOn()) openSheet(askHTML("Leave the room?", "Leave", "netleave"));
+  if (NET.joining) netLeave();                       // Back while joining: call it off
+  else if (netOn()) openSheet(askHTML("Leave the room?", "Leave", "netleave"));
   else if (G.m.over) quitGame();
   else openSheet(askHTML("Quit this game?", "Quit", "quit"));
 }
 function wireBack() {
   backButton([
     ...panels({ closeSheet, tab: () => tab, setTab }),
-    [() => G || netOn(), askLeave],
+    [() => G || netOn() || NET.joining, askLeave],
     [() => !G && !netOn() && settings.mode === "net", () => $(".setup > [data-mode]").click()],
   ]);
 }
