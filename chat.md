@@ -17,3 +17,6 @@
 
 ## 2026-12-30: new-user fixes, build 5 (builder, manager's brief)
 - Asked: the 22 px "First to" buttons, Back left the site. Both fixed; `js/back.mjs` and `tests/back-ui.mjs` are the same files in all 8 mini games.
+
+## 2027-01-01: shared kits, build 12 (builder rollout-C)
+- online e980ca45, fx 1.0.4; Back calls off a join in progress, no message after leaving one.

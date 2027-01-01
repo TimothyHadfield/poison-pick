@@ -1,7 +1,8 @@
 # Poison Pick: progress
 
 ## START HERE
-**Live now: build 5 (2026-12-30), fixes from a new-user test.** Older build notes follow.
+**Live now: build 12 (2027-01-01), the current shared kits** (online e980ca45, fx 1.0.4). Back calls off a join that is still waiting for the host, and leaving it says nothing. Checks: `manager-data/briefs/kit-rollout-2026-12-31.md`.
+**Build 5 (2026-12-30), fixes from a new-user test.** Older build notes follow.
 - **"First to" buttons in Settings** were 22 px wide on a phone, now 44 (`.seg button[data-win]` only: a rule for every `.seg` button squeezed "Normal" in the sound kit's Effects speed).
 - **Back button** (`js/back.mjs`, the same file in all 8 mini games): the phone's Back closes what is open one layer at a time (rules, Settings, the Online form) and asks "Quit this game?" / "Leave the room?" instead of leaving the site. `wireBack()` in app.mjs lists the layers: a new panel needs a line there.
 - Letter tails (g, p, y) on the small button lines are no longer cut.
